@@ -8,25 +8,26 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "Unique identifier for the User entity."
+          "description": "Unique identifier for the user entity."
         },
         "email": {
           "type": "string",
           "description": "Email address of the user.",
           "format": "email"
         },
+        "displayName": {
+          "type": "string",
+          "description": "The display name of the user."
+        },
         "role": {
           "type": "string",
           "description": "Role of the user (admin, agent, reporter)."
-        },
-        "displayName": {
-          "type": "string",
-          "description": "Display name of the user."
         }
       },
       "required": [
         "id",
         "email",
+        "displayName",
         "role"
       ]
     },
@@ -38,7 +39,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "Unique identifier for the Issue entity."
+          "description": "Unique identifier for the issue entity."
         },
         "title": {
           "type": "string",
@@ -46,7 +47,7 @@
         },
         "description": {
           "type": "string",
-          "description": "Detailed description of the issue."
+          "description": "Description of the issue."
         },
         "status": {
           "type": "string",
@@ -67,10 +68,6 @@
         "assigneeId": {
           "type": "string",
           "description": "Reference to User assigned to the issue. (Relationship: User 1:N Issue)"
-        },
-        "teamId": {
-          "type": "string",
-          "description": "Reference to Team assigned to the issue. (Relationship: Team 1:N Issue)"
         }
       },
       "required": [
@@ -78,6 +75,8 @@
         "title",
         "description",
         "status",
+        "issueType",
+        "severity",
         "reporterId"
       ]
     },
@@ -89,15 +88,15 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "Unique identifier for the Comment entity."
+          "description": "Unique identifier for the comment entity."
         },
         "issueId": {
           "type": "string",
-          "description": "Reference to the Issue this comment belongs to. (Relationship: Issue 1:N Comment)"
+          "description": "Reference to Issue this comment belongs to. (Relationship: Issue 1:N Comment)"
         },
         "authorId": {
           "type": "string",
-          "description": "Reference to the User who wrote the comment. (Relationship: User 1:N Comment)"
+          "description": "Reference to User who authored the comment. (Relationship: User 1:N Comment)"
         },
         "text": {
           "type": "string",
@@ -116,33 +115,6 @@
         "text",
         "createdAt"
       ]
-    },
-    "Team": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "title": "Team",
-      "type": "object",
-      "description": "Represents a team within the GeminiFlow application.",
-      "properties": {
-        "id": {
-          "type": "string",
-          "description": "Unique identifier for the Team entity."
-        },
-        "name": {
-          "type": "string",
-          "description": "Name of the team."
-        },
-        "memberIds": {
-          "type": "array",
-          "description": "References to Users who are members of the team. (Relationship: User N:N Team)",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "id",
-        "name"
-      ]
     }
   },
   "auth": {
@@ -160,7 +132,7 @@
           "schema": {
             "$ref": "#/backend/entities/User"
           },
-          "description": "Stores user profile information.  Path-based ownership secures user data.",
+          "description": "Stores user profile information. Path-based ownership ensures only the user can access their own profile.",
           "params": [
             {
               "name": "userId",
@@ -170,18 +142,14 @@
         }
       },
       {
-        "path": "/users/{userId}/issues/{issueId}",
+        "path": "/issues/{issueId}",
         "definition": {
           "entityName": "Issue",
           "schema": {
             "$ref": "#/backend/entities/Issue"
           },
-          "description": "Stores issues associated with a specific user. Includes denormalized 'teamId' for authorization independence.",
+          "description": "Stores issue data. The structure enables listing all issues (publicly readable). If finer-grained access is required, denormalization should be used (add `reporterId` to the document and secure reads to that reporter).",
           "params": [
-            {
-              "name": "userId",
-              "description": "The unique identifier of the user."
-            },
             {
               "name": "issueId",
               "description": "The unique identifier of the issue."
@@ -190,18 +158,14 @@
         }
       },
       {
-        "path": "/users/{userId}/issues/{issueId}/comments/{commentId}",
+        "path": "/issues/{issueId}/comments/{commentId}",
         "definition": {
           "entityName": "Comment",
           "schema": {
             "$ref": "#/backend/entities/Comment"
           },
-          "description": "Stores comments for a specific issue.",
+          "description": "Stores comments associated with specific issues.",
           "params": [
-            {
-              "name": "userId",
-              "description": "The unique identifier of the user."
-            },
             {
               "name": "issueId",
               "description": "The unique identifier of the issue."
@@ -214,29 +178,13 @@
         }
       },
       {
-        "path": "/teams/{teamId}",
-        "definition": {
-          "entityName": "Team",
-          "schema": {
-            "$ref": "#/backend/entities/Team"
-          },
-          "description": "Stores team information, including an array of member IDs.",
-          "params": [
-            {
-              "name": "teamId",
-              "description": "The unique identifier of the team."
-            }
-          ]
-        }
-      },
-      {
         "path": "/roles_admin/{userId}",
         "definition": {
-          "entityName": "role",
+          "entityName": "user",
           "schema": {
             "$ref": "#/backend/entities/User"
           },
-          "description": "Collection indicating admin role by document existence. 'Existence over Content' authorization.",
+          "description": "Collection to store documents indicating admin roles. Existence of a document indicates admin status. No content is necessary. Keyed by `userId`.",
           "params": [
             {
               "name": "userId",
@@ -246,6 +194,6 @@
         }
       }
     ],
-    "reasoning": "The Firestore structure is designed to provide a secure, scalable, and easily maintainable data model for the GeminiFlow application. It emphasizes authorization independence through denormalization and structural segregation for clarity and security.  \n\n*   **Users:** User data is stored in a dedicated collection (`/users/{userId}`) to manage user profiles and roles. This enables straightforward user-based security rules.\n*   **Issues:** Issues are organized within user-specific collections (`/users/{userId}/issues/{issueId}`). This supports the 'User 1:N Issue' relationship. The `teamId` is denormalized into each issue to enable querying and filtering issues by team, even if the user is not explicitly a member of that team. This denormalization supports authorization independence. \n*   **Comments:** Comments are stored as subcollections under issues (`/users/{userId}/issues/{issueId}/comments/{commentId}`). This reflects the hierarchical relationship and enables efficient retrieval of comments for a specific issue.\n*   **Teams:** Teams are stored in a root-level collection (`/teams/{teamId}`). The `memberIds` array within the `Team` document stores user IDs of team members. This structure supports collaborative access, but requires security rules to validate team membership.\n*   **Roles:** Global roles (e.g., admin) are managed through the `/roles_admin/{uid}` collection. The existence of a document in this collection grants admin privileges. This 'existence over content' pattern simplifies security rules.\n\n**Authorization Independence & Denormalization:**\nAuthorization independence is achieved primarily through denormalization. The `teamId` in the `/users/{userId}/issues/{issueId}` path is denormalized. This allows security rules to check the user's membership in the team without needing to perform expensive `get()` operations to retrieve team information.  This enables atomic operations and simplifies security rule logic.\n\n**QAPs (Rules are not Filters):**\nThe structure supports secure list operations by:\n\n*   **Structural Segregation:** Dividing data into collections with homogeneous security needs (e.g., user-specific issues). This allows applying consistent rules to entire collections.\n*   **Path-Based Ownership:** Using hierarchical paths (`/users/{userId}/issues/{issueId}`) to define ownership, which enables efficient and secure filtering of issues based on the requesting user's ID."
+    "reasoning": "The Firestore structure is designed to provide a secure, scalable, and easily maintainable system for GeminiFlow. The design prioritizes authorization independence through denormalization, structural segregation for homogeneous security postures, and clear access modeling.  \n\n*   **Authorization Independence:** The structure avoids hierarchical authorization dependencies (`get()`) by denormalizing user role information where needed. Specifically, the `issues` collection does *not* denormalize user roles, assuming public read access. If issues were private, the reporter's role could be copied to each issue document to avoid `get()` calls in security rules.\n*   **Structural Segregation:** User data is separated from other data to maintain a consistent security posture.  Issues and comments are stored in separate collections, each with its own security rules.\n*   **Access Modeling:** Uses path-based ownership for user data and standardizes on a roles document (`/roles_admin/{uid}`) for admin roles.  \n*   **QAPs (Rules Are Not Filters):** The structure supports secure `list` operations.  The separation of user and issue data allows for efficient querying and filtering without compromising security. The structure of issues under users ensures that listing issues is secure, as it's limited to the specific user's issues, or all issues if those are publicly readable. Public readability is acceptable given the scope of this app and the details of the model.\n\nThis structure facilitates simple, robust, and easily debuggable security rules while adhering to the core design principles."
   }
 }
