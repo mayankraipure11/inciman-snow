@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useUser, useFirestore } from '@/firebase';
+import { useUser, useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { classifyIssue } from '@/ai/flows/classify-issue-from-title-and-description';
@@ -104,33 +104,35 @@ export function CreateIssueDialog({ open, onOpenChange }: CreateIssueDialogProps
       return;
     }
     setIsSubmitting(true);
-    try {
-      await addDoc(collection(firestore, 'issues'), {
-        ...data,
-        status: 'New',
-        createdBy: {
-          uid: user.uid,
-          displayName: user.displayName,
-          photoURL: user.photoURL,
-        },
-        createdAt: serverTimestamp(),
-      });
+    const issuesCollection = collection(firestore, 'issues');
+    const newIssueData = {
+      ...data,
+      status: 'New',
+      createdBy: {
+        uid: user.uid,
+        displayName: user.displayName,
+        photoURL: user.photoURL,
+      },
+      createdAt: serverTimestamp(),
+    };
+
+    addDoc(issuesCollection, newIssueData).then(() => {
       toast({
         title: 'Success',
         description: 'Issue created successfully.',
       });
       reset();
       onOpenChange(false);
-    } catch (error) {
-      toast({
-        variant: 'destructive',
-        title: 'Error',
-        description: 'Failed to create issue.',
+    }).catch(serverError => {
+      const permissionError = new FirestorePermissionError({
+        path: issuesCollection.path,
+        operation: 'create',
+        requestResourceData: newIssueData,
       });
-      console.error('Error adding document: ', error);
-    } finally {
+      errorEmitter.emit('permission-error', permissionError);
+    }).finally(() => {
       setIsSubmitting(false);
-    }
+    });
   };
 
   return (

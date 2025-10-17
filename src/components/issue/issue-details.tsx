@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import type { Issue, IssueStatus } from '@/lib/types';
 import { doc, updateDoc } from 'firebase/firestore';
-import { useFirestore, useDoc, useMemoFirebase } from '@/firebase';
+import { useFirestore, useDoc, useMemoFirebase, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { Badge } from '@/components/ui/badge';
 import { formatDistanceToNow } from 'date-fns';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -40,20 +40,21 @@ export function IssueDetails({ issueId }: IssueDetailsProps) {
 
   const handleStatusChange = async (newStatus: IssueStatus) => {
     if (!issueRef) return;
-    try {
-      await updateDoc(issueRef, { status: newStatus });
+    const updatedData = { status: newStatus };
+
+    updateDoc(issueRef, updatedData).then(() => {
       toast({
         title: 'Status Updated',
         description: `Issue status changed to ${newStatus}.`,
       });
-    } catch (error) {
-      toast({
-        variant: 'destructive',
-        title: 'Error',
-        description: 'Failed to update status.',
+    }).catch(serverError => {
+      const permissionError = new FirestorePermissionError({
+        path: issueRef.path,
+        operation: 'update',
+        requestResourceData: updatedData,
       });
-      console.error('Error updating status:', error);
-    }
+      errorEmitter.emit('permission-error', permissionError);
+    });
   };
 
   if (isLoading) {

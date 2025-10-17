@@ -9,7 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 import { suggestTeamAssignmentForIssue } from '@/ai/flows/suggest-team-assignment-for-issue';
 import { summarizeIssueDiscussions } from '@/ai/flows/summarize-issue-discussions';
 import { collection, getDocs, orderBy, query, doc, updateDoc } from 'firebase/firestore';
-import { useFirestore } from '@/firebase';
+import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
@@ -73,14 +73,20 @@ export function AiActions({ issue }: AiActionsProps) {
   
   const handleApplySuggestion = async () => {
     if (!suggestion || !firestore) return;
-    try {
-      const issueRef = doc(firestore, 'issues', issue.id);
-      await updateDoc(issueRef, { team: suggestion.team });
+    const issueRef = doc(firestore, 'issues', issue.id);
+    const updatedData = { team: suggestion.team };
+    
+    updateDoc(issueRef, updatedData).then(() => {
       toast({ title: 'Team Assigned', description: `Assigned to ${suggestion.team}.` });
       setSuggestion(null);
-    } catch(e) {
-      toast({ variant: 'destructive', title: 'Failed to assign team.' });
-    }
+    }).catch(serverError => {
+      const permissionError = new FirestorePermissionError({
+        path: issueRef.path,
+        operation: 'update',
+        requestResourceData: updatedData
+      });
+      errorEmitter.emit('permission-error', permissionError);
+    });
   }
 
   return (

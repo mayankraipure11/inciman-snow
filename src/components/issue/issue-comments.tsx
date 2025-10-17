@@ -1,14 +1,14 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useUser, useFirestore } from '@/firebase';
+import { useUser, useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { collection, addDoc, serverTimestamp, query, orderBy, onSnapshot } from 'firebase/firestore';
 import type { Comment } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/componentsui/avatar';
 import { formatDistanceToNow } from 'date-fns';
 import { Loader2, User as UserIcon } from 'lucide-react';
 
@@ -45,27 +45,29 @@ export function IssueComments({ issueId }: IssueCommentsProps) {
     if (!newComment.trim() || !user || !firestore) return;
 
     setIsSubmitting(true);
-    try {
-      await addDoc(collection(firestore, 'issues', issueId, 'comments'), {
-        text: newComment,
-        author: {
-          uid: user.uid,
-          displayName: user.displayName,
-          photoURL: user.photoURL,
-        },
-        createdAt: serverTimestamp(),
-      });
+    const commentsCollection = collection(firestore, 'issues', issueId, 'comments');
+    const newCommentData = {
+      text: newComment,
+      author: {
+        uid: user.uid,
+        displayName: user.displayName,
+        photoURL: user.photoURL,
+      },
+      createdAt: serverTimestamp(),
+    };
+
+    addDoc(commentsCollection, newCommentData).then(() => {
       setNewComment('');
-    } catch (error) {
-      toast({
-        variant: 'destructive',
-        title: 'Error',
-        description: 'Failed to add comment.',
+    }).catch(serverError => {
+      const permissionError = new FirestorePermissionError({
+        path: commentsCollection.path,
+        operation: 'create',
+        requestResourceData: newCommentData
       });
-      console.error('Error adding comment: ', error);
-    } finally {
+      errorEmitter.emit('permission-error', permissionError);
+    }).finally(() => {
       setIsSubmitting(false);
-    }
+    });
   };
 
   return (

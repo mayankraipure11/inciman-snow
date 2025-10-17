@@ -11,7 +11,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { useRouter } from 'next/navigation';
 import { deleteDoc, doc } from 'firebase/firestore';
-import { useFirestore } from '@/firebase';
+import { useFirestore, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 
 export function IssueActions({ issueId }: { issueId: string }) {
@@ -21,21 +21,21 @@ export function IssueActions({ issueId }: { issueId: string }) {
 
   const handleDelete = async () => {
     if (window.confirm('Are you sure you want to delete this issue?')) {
-      try {
-        if (!firestore) return;
-        await deleteDoc(doc(firestore, 'issues', issueId));
+      if (!firestore) return;
+      const issueRef = doc(firestore, 'issues', issueId);
+      
+      deleteDoc(issueRef).then(() => {
         toast({
           title: 'Success',
           description: 'Issue deleted successfully.',
         });
-      } catch (error) {
-        toast({
-          variant: 'destructive',
-          title: 'Error',
-          description: 'Failed to delete issue.',
+      }).catch(serverError => {
+        const permissionError = new FirestorePermissionError({
+          path: issueRef.path,
+          operation: 'delete',
         });
-        console.error('Error deleting document: ', error);
-      }
+        errorEmitter.emit('permission-error', permissionError);
+      });
     }
   };
 
