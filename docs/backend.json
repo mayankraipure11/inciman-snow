@@ -1,0 +1,179 @@
+{
+  "entities": {
+    "User": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "User",
+      "type": "object",
+      "description": "Represents a user within the GeminiFlow system.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the user."
+        },
+        "email": {
+          "type": "string",
+          "description": "User's email address.",
+          "format": "email"
+        },
+        "role": {
+          "type": "string",
+          "description": "Role of the user (admin, agent, reporter)."
+        }
+      },
+      "required": [
+        "id",
+        "email",
+        "role"
+      ]
+    },
+    "Issue": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Issue",
+      "type": "object",
+      "description": "Represents an issue within the GeminiFlow system.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the issue."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title of the issue."
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed description of the issue."
+        },
+        "status": {
+          "type": "string",
+          "description": "Current status of the issue (new, in progress, resolved, closed)."
+        },
+        "issueType": {
+          "type": "string",
+          "description": "Type or category of the issue, suggested by AI."
+        },
+        "severity": {
+          "type": "string",
+          "description": "Severity level of the issue, suggested by AI."
+        },
+        "assignedAgentId": {
+          "type": "string",
+          "description": "Reference to User assigned to the issue. (Relationship: User 1:N Issue)"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "description",
+        "status"
+      ]
+    },
+    "Comment": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Comment",
+      "type": "object",
+      "description": "Represents a comment on an issue.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the comment."
+        },
+        "issueId": {
+          "type": "string",
+          "description": "Reference to Issue this comment belongs to. (Relationship: Issue 1:N Comment)"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Reference to User who created the comment. (Relationship: User 1:N Comment)"
+        },
+        "text": {
+          "type": "string",
+          "description": "The comment text."
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "Timestamp of when the comment was created.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "issueId",
+        "userId",
+        "text",
+        "timestamp"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "User",
+          "schema": {
+            "$ref": "#/backend/entities/User"
+          },
+          "description": "Stores user profiles. Path-based ownership ensures only the user can access their own profile.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier for the user."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/issues/{issueId}",
+        "definition": {
+          "entityName": "Issue",
+          "schema": {
+            "$ref": "#/backend/entities/Issue"
+          },
+          "description": "Stores issues assigned to a specific user. The 'assignedAgentId' field in the Issue entity corresponds to the userId path parameter, thus issues are stored under the user to which they are assigned.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier for the user to whom the issue is assigned."
+            },
+            {
+              "name": "issueId",
+              "description": "The unique identifier for the issue."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/issues/{issueId}/comments/{commentId}",
+        "definition": {
+          "entityName": "Comment",
+          "schema": {
+            "$ref": "#/backend/entities/Comment"
+          },
+          "description": "Stores comments for a specific issue, nested under the user assigned to that issue.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier for the user to whom the issue is assigned."
+            },
+            {
+              "name": "issueId",
+              "description": "The unique identifier for the issue."
+            },
+            {
+              "name": "commentId",
+              "description": "The unique identifier for the comment."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The Firestore structure is designed to provide a secure, scalable, and easily maintainable data model for the GeminiFlow application. It focuses on authorization independence and clarity of intent to simplify security rules and debugging. The structure incorporates the following key elements:\n\n1.  **User Data:** User profiles are stored in a private collection (`/users/{userId}`) ensuring only the user can access their data. This aligns with the principle of path-based ownership.\n\n2.  **Issues:** Issues are stored as subcollections under the user who is assigned to the issue (`/users/{userId}/issues/{issueId}`). This structure enforces clear ownership and simplifies security rules.  The `assignedAgentId` in the Issue entity relates to the `userId` parameter in the path. This design continues the hierarchical path convention for entities with `1:N` references.\n\n3.  **Comments:** Comments are nested within issues (`/users/{userId}/issues/{issueId}/comments/{commentId}`). This establishes a clear hierarchy for comments, making access control straightforward.\n\n**Authorization Independence:** Authorization independence is achieved by leveraging path-based ownership for private user data, ensuring that rules do not rely on `get()` calls to parent documents. Each document's access control is determined by its location within the hierarchy.\n\n**QAPs (Rules are not Filters):** The structure supports secure `list` operations by ensuring that each collection has a homogeneous security posture. Listing issues under `/users/{userId}/issues` will only return issues assigned to that user, without requiring filtering in the rules."
+  }
+}

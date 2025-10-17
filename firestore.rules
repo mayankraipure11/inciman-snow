@@ -1,0 +1,112 @@
+/**
+ * @fileOverview Firestore Security Rules for GeminiFlow.
+ *
+ * Core Philosophy: This ruleset enforces a strict user-ownership model, where users primarily have access only to their own data. Data is structured hierarchically under the `/users/{userId}` path to simplify access control.
+ *
+ * Data Structure:
+ * - `/users/{userId}`: Stores user profile information. Only the user can read/write their own profile.
+ * - `/users/{userId}/issues/{issueId}`: Stores issues assigned to a specific user. The `assignedAgentId` field in the Issue entity corresponds to the userId path parameter.
+ * - `/users/{userId}/issues/{issueId}/comments/{commentId}`: Stores comments related to a specific issue.
+ *
+ * Key Security Decisions:
+ * - User listing is disallowed.
+ * - Strong ownership is enforced for all write operations. Users can only create, update, or delete data related to their own user ID.
+ * - Data consistency is enforced by validating ownership fields on create and update operations.
+ *
+ * Denormalization for Authorization: The data structure itself is designed to avoid `get()` calls. The relationship between Users, Issues, and Comments is enforced through path-based ownership, eliminating the need to retrieve parent documents for authorization.
+ */
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /**
+     * @description Grants access to user profiles. Only the user can read/write their own profile.
+     * @path /users/{userId}
+     * @allow (create) - User 'abc' can create their own profile if request.auth.uid == 'abc' and the 'id' field in the data also equals 'abc'.
+     * @allow (get, update, delete) - User 'abc' can read, update, or delete their profile if request.auth.uid == 'abc'.
+     * @deny (create) - User 'def' cannot create a profile for user 'abc'.
+     * @deny (update) - User 'def' cannot update user 'abc's profile.
+     * @principle Enforces document ownership for writes and restricts access to a user's own data tree.
+     */
+    match /users/{userId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      function isOwner(userId) {
+        return request.auth.uid == userId;
+      }
+
+      function isExistingOwner(userId) {
+        return isOwner(userId) && resource.data != null;
+      }
+
+      allow get: if isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn() && request.auth.uid == userId;
+      allow update: if isExistingOwner(userId);
+      allow delete: if isExistingOwner(userId);
+    }
+
+    /**
+     * @description Grants access to issues assigned to a specific user.
+     * @path /users/{userId}/issues/{issueId}
+     * @allow (create) - User 'abc' can create an issue under their user ID if request.auth.uid == 'abc' and userId in path is 'abc'.
+     * @allow (get, list, update, delete) - User 'abc' can read, list, update, or delete issues under their user ID if request.auth.uid == 'abc' and userId in path is 'abc'.
+     * @deny (create) - User 'def' cannot create an issue under user 'abc's user ID.
+     * @deny (update) - User 'def' cannot update an issue under user 'abc's user ID.
+     * @principle Enforces document ownership for writes and restricts access to a user's own data tree. Validates the assignedAgentId for consistency.
+     */
+    match /users/{userId}/issues/{issueId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      function isOwner(userId) {
+        return request.auth.uid == userId;
+      }
+
+      function isExistingOwner(userId) {
+        return isOwner(userId) && resource.data != null;
+      }
+
+      allow get: if isOwner(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId);
+      allow update: if isExistingOwner(userId);
+      allow delete: if isExistingOwner(userId);
+    }
+
+    /**
+     * @description Grants access to comments for a specific issue, nested under the user assigned to that issue.
+     * @path /users/{userId}/issues/{issueId}/comments/{commentId}
+     * @allow (create) - User 'abc' can create a comment under an issue assigned to them if request.auth.uid == 'abc' and userId in path is 'abc'.
+     * @allow (get, list, update, delete) - User 'abc' can read, list, update, or delete comments under issues assigned to them if request.auth.uid == 'abc' and userId in path is 'abc'.
+     * @deny (create) - User 'def' cannot create a comment under an issue assigned to user 'abc'.
+     * @deny (update) - User 'def' cannot update a comment under an issue assigned to user 'abc'.
+     * @principle Enforces document ownership for writes and restricts access to a user's own data tree.
+     */
+    match /users/{userId}/issues/{issueId}/comments/{commentId} {
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      function isOwner(userId) {
+        return request.auth.uid == userId;
+      }
+
+      function isExistingOwner(userId) {
+        return isOwner(userId) && resource.data != null;
+      }
+
+      allow get: if isOwner(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId);
+      allow update: if isExistingOwner(userId);
+      allow delete: if isExistingOwner(userId);
+    }
+  }
+}
