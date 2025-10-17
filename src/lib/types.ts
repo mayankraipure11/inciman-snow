@@ -5,6 +5,7 @@ export type AppUser = {
   email: string | null;
   displayName: string | null;
   photoURL: string | null;
+  role?: 'admin' | 'agent' | 'reporter';
 };
 
 export type IssueStatus = 'New' | 'In Progress' | 'Resolved' | 'Closed';
@@ -37,3 +38,5 @@ export type Comment = {
   };
   createdAt: Timestamp;
 };
+
+    
