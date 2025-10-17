@@ -9,7 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 import { suggestTeamAssignmentForIssue } from '@/ai/flows/suggest-team-assignment-for-issue';
 import { summarizeIssueDiscussions } from '@/ai/flows/summarize-issue-discussions';
 import { collection, getDocs, orderBy, query, doc, updateDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase/config';
+import { useFirestore } from '@/firebase';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
@@ -18,6 +18,7 @@ interface AiActionsProps {
 }
 
 export function AiActions({ issue }: AiActionsProps) {
+  const firestore = useFirestore();
   const { toast } = useToast();
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [isSuggesting, setIsSuggesting] = useState(false);
@@ -28,8 +29,9 @@ export function AiActions({ issue }: AiActionsProps) {
   const handleSummarize = async () => {
     setIsSummarizing(true);
     try {
+      if (!firestore) return;
       const commentsQuery = query(
-        collection(db, 'issues', issue.id, 'comments'),
+        collection(firestore, 'issues', issue.id, 'comments'),
         orderBy('createdAt', 'asc')
       );
       const querySnapshot = await getDocs(commentsQuery);
@@ -70,9 +72,9 @@ export function AiActions({ issue }: AiActionsProps) {
   };
   
   const handleApplySuggestion = async () => {
-    if (!suggestion) return;
+    if (!suggestion || !firestore) return;
     try {
-      const issueRef = doc(db, 'issues', issue.id);
+      const issueRef = doc(firestore, 'issues', issue.id);
       await updateDoc(issueRef, { team: suggestion.team });
       toast({ title: 'Team Assigned', description: `Assigned to ${suggestion.team}.` });
       setSuggestion(null);

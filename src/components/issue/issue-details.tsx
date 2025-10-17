@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import type { Issue, IssueStatus } from '@/lib/types';
-import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase/config';
+import { doc, updateDoc } from 'firebase/firestore';
+import { useFirestore, useDoc, useMemoFirebase } from '@/firebase';
 import { Badge } from '@/components/ui/badge';
 import { formatDistanceToNow } from 'date-fns';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -22,30 +22,25 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import Image from 'next/image';
 
 interface IssueDetailsProps {
-  initialIssue: Issue;
+  issueId: string;
 }
 
 const statuses: IssueStatus[] = ['New', 'In Progress', 'Resolved', 'Closed'];
 
-export function IssueDetails({ initialIssue }: IssueDetailsProps) {
-  const [issue, setIssue] = useState<Issue | null>(initialIssue);
+export function IssueDetails({ issueId }: IssueDetailsProps) {
+  const firestore = useFirestore();
   const { toast } = useToast();
 
-  useEffect(() => {
-    const unsub = onSnapshot(doc(db, 'issues', initialIssue.id), (doc) => {
-      if (doc.exists()) {
-        setIssue({ id: doc.id, ...doc.data() } as Issue);
-      } else {
-        setIssue(null);
-      }
-    });
-    return () => unsub();
-  }, [initialIssue.id]);
+  const issueRef = useMemoFirebase(() => {
+    if (!firestore || !issueId) return null;
+    return doc(firestore, 'issues', issueId);
+  }, [firestore, issueId]);
+
+  const { data: issue, isLoading } = useDoc<Issue>(issueRef);
 
   const handleStatusChange = async (newStatus: IssueStatus) => {
-    if (!issue) return;
+    if (!issueRef) return;
     try {
-      const issueRef = doc(db, 'issues', issue.id);
       await updateDoc(issueRef, { status: newStatus });
       toast({
         title: 'Status Updated',
@@ -61,10 +56,18 @@ export function IssueDetails({ initialIssue }: IssueDetailsProps) {
     }
   };
 
-  if (!issue) {
+  if (isLoading) {
     return (
       <div className="flex items-center justify-center h-full">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!issue) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <p>Issue not found.</p>
       </div>
     );
   }

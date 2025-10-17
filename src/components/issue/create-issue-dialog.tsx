@@ -17,9 +17,8 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useAuth } from '@/contexts/auth-context';
+import { useUser, useFirestore } from '@/firebase';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { db } from '@/lib/firebase/config';
 import { useToast } from '@/hooks/use-toast';
 import { classifyIssue } from '@/ai/flows/classify-issue-from-title-and-description';
 import { Loader2, Sparkles } from 'lucide-react';
@@ -43,7 +42,8 @@ interface CreateIssueDialogProps {
 }
 
 export function CreateIssueDialog({ open, onOpenChange }: CreateIssueDialogProps) {
-  const { user } = useAuth();
+  const { user } = useUser();
+  const firestore = useFirestore();
   const { toast } = useToast();
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -95,7 +95,7 @@ export function CreateIssueDialog({ open, onOpenChange }: CreateIssueDialogProps
   };
 
   const onSubmit = async (data: IssueFormData) => {
-    if (!user) {
+    if (!user || !firestore) {
       toast({
         variant: 'destructive',
         title: 'Authentication Error',
@@ -105,7 +105,7 @@ export function CreateIssueDialog({ open, onOpenChange }: CreateIssueDialogProps
     }
     setIsSubmitting(true);
     try {
-      await addDoc(collection(db, 'issues'), {
+      await addDoc(collection(firestore, 'issues'), {
         ...data,
         status: 'New',
         createdBy: {

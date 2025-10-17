@@ -1,9 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useAuth } from '@/contexts/auth-context';
+import { useUser, useFirestore } from '@/firebase';
 import { collection, addDoc, serverTimestamp, query, orderBy, onSnapshot } from 'firebase/firestore';
-import { db } from '@/lib/firebase/config';
 import type { Comment } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -18,7 +17,8 @@ interface IssueCommentsProps {
 }
 
 export function IssueComments({ issueId }: IssueCommentsProps) {
-  const { user } = useAuth();
+  const { user } = useUser();
+  const firestore = useFirestore();
   const { toast } = useToast();
   const [newComment, setNewComment] = useState('');
   const [comments, setComments] = useState<Comment[]>([]);
@@ -26,7 +26,8 @@ export function IssueComments({ issueId }: IssueCommentsProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    const q = query(collection(db, 'issues', issueId, 'comments'), orderBy('createdAt', 'asc'));
+    if (!firestore) return;
+    const q = query(collection(firestore, 'issues', issueId, 'comments'), orderBy('createdAt', 'asc'));
     const unsubscribe = onSnapshot(q, (querySnapshot) => {
       const commentsData: Comment[] = [];
       querySnapshot.forEach((doc) => {
@@ -37,15 +38,15 @@ export function IssueComments({ issueId }: IssueCommentsProps) {
     });
 
     return () => unsubscribe();
-  }, [issueId]);
+  }, [issueId, firestore]);
 
   const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newComment.trim() || !user) return;
+    if (!newComment.trim() || !user || !firestore) return;
 
     setIsSubmitting(true);
     try {
-      await addDoc(collection(db, 'issues', issueId, 'comments'), {
+      await addDoc(collection(firestore, 'issues', issueId, 'comments'), {
         text: newComment,
         author: {
           uid: user.uid,

@@ -2,35 +2,36 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/contexts/auth-context';
+import { useUser } from '@/firebase';
 import { Button } from '@/components/ui/button';
 import { CreateIssueDialog } from '@/components/issue/create-issue-dialog';
 import { IssueTable } from '@/components/issue/issue-table';
 import type { Issue } from '@/lib/types';
 import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
-import { db } from '@/lib/firebase/config';
+import { useFirestore } from '@/firebase';
 import { Loader2, PlusCircle } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
 export default function Dashboard() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, isUserLoading } = useUser();
+  const firestore = useFirestore();
   const router = useRouter();
   const [issues, setIssues] = useState<Issue[]>([]);
   const [loading, setLoading] = useState(true);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
   useEffect(() => {
-    if (!authLoading) {
+    if (!isUserLoading) {
       if (!user) {
         router.push('/login');
       }
     }
-  }, [user, authLoading, router]);
+  }, [user, isUserLoading, router]);
   
   useEffect(() => {
-    if (user) {
+    if (user && firestore) {
       setLoading(true);
-      const q = query(collection(db, 'issues'), orderBy('createdAt', 'desc'));
+      const q = query(collection(firestore, 'issues'), orderBy('createdAt', 'desc'));
       const unsubscribe = onSnapshot(q, (querySnapshot) => {
         const issuesData: Issue[] = [];
         querySnapshot.forEach((doc) => {
@@ -42,9 +43,9 @@ export default function Dashboard() {
 
       return () => unsubscribe();
     }
-  }, [user]);
+  }, [user, firestore]);
 
-  if (authLoading || !user) {
+  if (isUserLoading || !user) {
     return (
       <div className="flex items-center justify-center h-full">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />

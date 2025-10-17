@@ -1,8 +1,7 @@
 'use client';
 
-import { useAuth } from '@/contexts/auth-context';
+import { useUser, useAuth } from '@/firebase';
 import { signOut } from 'firebase/auth';
-import { auth } from '@/lib/firebase/config';
 import { useRouter } from 'next/navigation';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -19,11 +18,13 @@ import { PlaceHolderImages } from '@/lib/placeholder-images';
 import { LogOut, User as UserIcon } from 'lucide-react';
 
 export function UserNav() {
-  const { user } = useAuth();
+  const { user } = useUser();
+  const auth = useAuth();
   const router = useRouter();
   const avatar = PlaceHolderImages.find(p => p.id === 'user-avatar');
 
   const handleSignOut = async () => {
+    if (!auth) return;
     await signOut(auth);
     router.push('/login');
   };

@@ -11,17 +11,19 @@ import {
 import { Button } from '@/components/ui/button';
 import { useRouter } from 'next/navigation';
 import { deleteDoc, doc } from 'firebase/firestore';
-import { db } from '@/lib/firebase/config';
+import { useFirestore } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 
 export function IssueActions({ issueId }: { issueId: string }) {
   const router = useRouter();
+  const firestore = useFirestore();
   const { toast } = useToast();
 
   const handleDelete = async () => {
     if (window.confirm('Are you sure you want to delete this issue?')) {
       try {
-        await deleteDoc(doc(db, 'issues', issueId));
+        if (!firestore) return;
+        await deleteDoc(doc(firestore, 'issues', issueId));
         toast({
           title: 'Success',
           description: 'Issue deleted successfully.',
