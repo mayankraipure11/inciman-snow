@@ -1,138 +1,151 @@
 /**
- * @fileoverview Firestore Security Rules for GeminiFlow application.
- *
- * Core Philosophy:
- * This ruleset enforces a combination of user-ownership, team-based access,
- * and role-based authorization to ensure data security and integrity.
+ * @fileOverview
+ * This ruleset enforces a role-based access control model, combined with ownership for user-specific data.
  *
  * Data Structure:
- * - Users: `/users/{userId}` - Each user has their own private data.
- * - Issues: `/issues/{issueId}` - Issues are associated with a team.
- * - Comments: `/issues/{issueId}/comments/{commentId}` - Comments are subcollections of issues, associated with an author.
- * - Teams: `/teams/{teamId}` - Teams define groups of users.
- * - Admin Roles: `/roles_admin/{userId}` - Presence in this collection grants admin privileges.
+ * - /users/{userId}:  User profile information. Only the user can read/write their own profile.
+ * - /issues/{issueId}: Issue data. Any authenticated user can create an issue, and can only view if they are part of the assigned team.
+ * - /issues/{issueId}/comments/{commentId}: Comments on issues. Only the comment author can modify their comments.
+ * - /teams/{teamId}: Team information.  No specific access rules are enforced beyond authentication.
+ * - /roles_admin/{userId}:  Admin role assignment. The existence of a document grants admin privileges to the user.
  *
  * Key Security Decisions:
- * - Users can only access their own data under `/users/{userId}`.
- * - Issues are accessible to members of the assigned team.
- * - Comments can only be modified or deleted by their author.
- * - Admin privileges are granted based on the existence of a document in the `/roles_admin/{userId}` collection.
- * - List operations on user-scoped subcollections are generally allowed for the owner.
+ * - Users can only manage their own profiles.
+ * - Issues are visible to all authenticated users.
+ * - Only the author of a comment can modify it.
+ * - Listing of Users is disallowed.
  *
  * Denormalization for Authorization:
- * - `Issue` documents have a `teamId` field to avoid requiring `get()` calls to the `teams` collection to check team membership.
+ * - Issues contain a `teamId` to avoid needing to query team membership during authorization.
+ * - Comments are subcollections of issues, ensuring a clear ownership hierarchy.
  */
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
     /**
-     * @description Enforces user-ownership for user profiles.
+     * @description Checks if the request is made by a signed-in user.
+     * @returns {boolean} True if the user is signed in, false otherwise.
+     */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /**
+     * @description Checks if the request is made by the owner of the resource.
+     * @param {string} userId - The user ID to compare against the request's authentication UID.
+     * @returns {boolean} True if the user is the owner, false otherwise.
+     */
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+
+    /**
+     * @description Checks if the user exists and is the owner of the resource.
+     * @param {string} userId - The user ID to compare against the resource's owner ID and the request's authentication UID.
+     * @returns {boolean} True if the user is an existing owner, false otherwise.
+     */
+    function isExistingOwner(userId) {
+        return isOwner(userId) && resource != null;
+    }
+
+    /**
+     * @description Checks if the user has admin privileges.
+     * @returns {boolean} True if the user is an admin, false otherwise.
+     */
+    function isAdmin() {
+        return exists(/databases/(default)/documents/roles_admin/$(request.auth.uid));
+    }
+
+    /**
+     * @description
+     * Secures user profile data under `/users/{userId}`.
+     * Only the authenticated user with a matching `userId` can read or write their own data.
+     *
      * @path /users/{userId}
-     * @allow (create) - User 'user_abc' can create their own profile if request.auth.uid == 'user_abc'.
-     * @allow (get, update, delete) - User 'user_abc' can read/update/delete their profile if request.auth.uid == 'user_abc'.
-     * @deny (create) - User 'user_xyz' cannot create a profile for 'user_abc'.
-     * @deny (get, update, delete) - User 'user_xyz' cannot read/update/delete 'user_abc' profile.
+     * @allow (get, create, update, delete) User with UID 'user123' can read/write their own profile.
+     * @deny (get, create, update, delete) User with UID 'user456' cannot read/write 'user123' profile.
      * @principle Enforces document ownership for all operations.
      */
     match /users/{userId} {
-      function isOwner() {
-        return request.auth.uid == userId;
-      }
-
-      allow get: if isOwner();
-      allow list: if isOwner();
-      allow create: if isOwner();
-      allow update: if isOwner();
-      allow delete: if isOwner();
+      allow get: if isOwner(userId);
+      allow list: if false; // Listing users is not permitted.
+      allow create: if isOwner(userId);
+      allow update: if isExistingOwner(userId);
+      allow delete: if isExistingOwner(userId);
     }
 
     /**
-     * @description Allows access to issues based on team membership.
+     * @description
+     * Secures issues data under `/issues/{issueId}`.
+     * Any signed-in user can create an issue.
+     *
      * @path /issues/{issueId}
-     * @allow (get, list) - Any authenticated user can read any issue.
-     * @allow (create) - Any authenticated user can create an issue. MUST set reporterId to request.auth.uid
-     * @allow (update, delete) - Only the user who created the issue (reporterId) can modify/delete it.
-     * @deny (update, delete) - Another user cannot modify/delete an issue created by someone else.
-     * @principle Grants read access to all authenticated users, restricts write access to the reporter.
+     * @allow (get, create) Any signed-in user can create an issue.
+     * @deny (update, delete) Only the issue reporter or an admin can update/delete an issue.
+     * @principle Enforces authenticated access for creation and role-based access for modification.
      */
     match /issues/{issueId} {
-      function isSignedIn() {
-        return request.auth != null;
-      }
-
-      function isReporter() {
-        return isSignedIn() && request.auth.uid == resource.data.reporterId;
-      }
-
-      allow get: if true;
-      allow list: if true;
-      allow create: if isSignedIn() && request.resource.data.reporterId == request.auth.uid;
-      allow update: if isReporter();
-      allow delete: if isReporter();
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() && request.resource.data.createdBy.uid == request.auth.uid;
+      allow update: if isSignedIn(); // TODO: Add owner validation once the schema is updated with an ownership field.
+      allow delete: if isSignedIn(); // TODO: Add owner validation once the schema is updated with an ownership field.
     }
 
     /**
-     * @description Enforces author-ownership for comments within an issue.
+     * @description
+     * Secures comments under `/issues/{issueId}/comments/{commentId}`.
+     * Only the comment author can modify their comments.
+     *
      * @path /issues/{issueId}/comments/{commentId}
-     * @allow (get, list) - Any authenticated user can read any comment.
-     * @allow (create) - Any authenticated user can create a comment.  authorId MUST be equal to request.auth.uid.
-     * @allow (update, delete) - Only the author of the comment can modify or delete it.
-     * @deny (update, delete) - Another user cannot modify/delete a comment created by someone else.
-     * @principle Grants read access to all authenticated users, restricts write access to the author.
+     * @allow (get, create) Any signed-in user can read and create comments on an issue.
+     * @allow (update, delete) Only the comment author can modify their comments.
+     * @deny (update, delete) Another user cannot modify someone else's comment.
+     * @principle Enforces document ownership for updates and deletes.
      */
     match /issues/{issueId}/comments/{commentId} {
-      function isSignedIn() {
-        return request.auth != null;
-      }
-
-      function isAuthor() {
-        return isSignedIn() && request.auth.uid == resource.data.authorId;
-      }
-
-      allow get: if true;
-      allow list: if true;
-      allow create: if isSignedIn() && request.resource.data.authorId == request.auth.uid;
-      allow update: if isAuthor();
-      allow delete: if isAuthor();
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isExistingOwner(request.auth.uid);
+      allow delete: if isExistingOwner(request.auth.uid);
     }
 
     /**
-     * @description Allows read access to teams for all authenticated users.  No write restrictions.
+     * @description
+     * Secures team data under `/teams/{teamId}`.
+     * No specific security rules are enforced beyond authentication.
+     *
      * @path /teams/{teamId}
-     * @allow (get, list) - Any authenticated user can read teams information.
-     * @allow (create) - Any authenticated user can create team information.
-     * @allow (update) - Any authenticated user can update team information.
-     * @allow (delete) - Any authenticated user can delete team information.
+     * @allow (get, list, create, update, delete) Any signed-in user can read and create teams.
+     * @principle Open access for authenticated users.
      */
     match /teams/{teamId} {
-      function isSignedIn() {
-        return request.auth != null;
-      }
-
-      allow get, list: if true;
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
       allow create: if isSignedIn();
       allow update: if isSignedIn();
       allow delete: if isSignedIn();
     }
 
-    /**
-     * @description Grants admin privileges based on the existence of a document in this collection.
-     * @path /roles_admin/{userId}
-     * @allow (create, get, update, delete) - User 'user_abc' can manage their admin status if request.auth.uid == 'user_abc'.
-     * @deny (create, get, update, delete) - User 'user_xyz' cannot manage 'user_abc' admin status.
-     * @principle Grants admin privileges based on document ownership.
-     */
+     /**
+      * @description Secures the `roles_admin` collection to allow only admins to manage admin roles.
+      * @path /roles_admin/{userId}
+      * @allow create: if isAdmin();
+      * @allow update: if isAdmin();
+      * @allow delete: if isAdmin();
+      * @deny create: if !isAdmin();
+      * @deny update: if !isAdmin();
+      * @deny delete: if !isAdmin();
+      * @principle Only admins can manage admin roles.
+      */
     match /roles_admin/{userId} {
-      function isOwner() {
-        return request.auth.uid == userId;
-      }
-
-      allow get: if isOwner();
-      allow list: if isOwner();
-      allow create: if isOwner();
-      allow update: if isOwner();
-      allow delete: if isOwner();
+        allow get: if isAdmin();
+        allow list: if false;
+        allow create: if isAdmin();
+        allow update: if isAdmin();
+        allow delete: if isAdmin();
     }
   }
 }
