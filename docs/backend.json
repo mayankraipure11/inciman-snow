@@ -132,68 +132,60 @@
           "schema": {
             "$ref": "#/backend/entities/User"
           },
-          "description": "Stores user profile information. Path-based ownership ensures only the user can access their own profile.",
+          "description": "Stores user profiles.  User ID is used as the document ID. No denormalized authorization fields are needed as rules are based on user ID.",
           "params": [
             {
               "name": "userId",
-              "description": "The unique identifier of the user."
+              "description": "The unique identifier for the user."
             }
           ]
         }
       },
       {
-        "path": "/issues/{issueId}",
+        "path": "/users/{userId}/issues/{issueId}",
         "definition": {
           "entityName": "Issue",
           "schema": {
             "$ref": "#/backend/entities/Issue"
           },
-          "description": "Stores issue data. The structure enables listing all issues (publicly readable). If finer-grained access is required, denormalization should be used (add `reporterId` to the document and secure reads to that reporter).",
+          "description": "Stores issues created by each user. Includes denormalized 'reporterId' for authorization independence.",
           "params": [
             {
+              "name": "userId",
+              "description": "The unique identifier for the user."
+            },
+            {
               "name": "issueId",
-              "description": "The unique identifier of the issue."
+              "description": "The unique identifier for the issue."
             }
           ]
         }
       },
       {
-        "path": "/issues/{issueId}/comments/{commentId}",
+        "path": "/users/{userId}/issues/{issueId}/comments/{commentId}",
         "definition": {
           "entityName": "Comment",
           "schema": {
             "$ref": "#/backend/entities/Comment"
           },
-          "description": "Stores comments associated with specific issues.",
-          "params": [
-            {
-              "name": "issueId",
-              "description": "The unique identifier of the issue."
-            },
-            {
-              "name": "commentId",
-              "description": "The unique identifier of the comment."
-            }
-          ]
-        }
-      },
-      {
-        "path": "/roles_admin/{userId}",
-        "definition": {
-          "entityName": "user",
-          "schema": {
-            "$ref": "#/backend/entities/User"
-          },
-          "description": "Collection to store documents indicating admin roles. Existence of a document indicates admin status. No content is necessary. Keyed by `userId`.",
+          "description": "Stores comments associated with each issue. Includes denormalized 'authorId' for authorization independence.",
           "params": [
             {
               "name": "userId",
-              "description": "The unique identifier of the user."
+              "description": "The unique identifier for the user."
+            },
+            {
+              "name": "issueId",
+              "description": "The unique identifier for the issue."
+            },
+            {
+              "name": "commentId",
+              "description": "The unique identifier for the comment."
             }
           ]
         }
       }
     ],
-    "reasoning": "The Firestore structure is designed to provide a secure, scalable, and easily maintainable system for GeminiFlow. The design prioritizes authorization independence through denormalization, structural segregation for homogeneous security postures, and clear access modeling.  \n\n*   **Authorization Independence:** The structure avoids hierarchical authorization dependencies (`get()`) by denormalizing user role information where needed. Specifically, the `issues` collection does *not* denormalize user roles, assuming public read access. If issues were private, the reporter's role could be copied to each issue document to avoid `get()` calls in security rules.\n*   **Structural Segregation:** User data is separated from other data to maintain a consistent security posture.  Issues and comments are stored in separate collections, each with its own security rules.\n*   **Access Modeling:** Uses path-based ownership for user data and standardizes on a roles document (`/roles_admin/{uid}`) for admin roles.  \n*   **QAPs (Rules Are Not Filters):** The structure supports secure `list` operations.  The separation of user and issue data allows for efficient querying and filtering without compromising security. The structure of issues under users ensures that listing issues is secure, as it's limited to the specific user's issues, or all issues if those are publicly readable. Public readability is acceptable given the scope of this app and the details of the model.\n\nThis structure facilitates simple, robust, and easily debuggable security rules while adhering to the core design principles."
+    "reasoning": "This Firestore structure is designed to support the GeminiFlow application, emphasizing security, scalability, and debuggability. It adheres to the core design principles of Authorization Independence, Clarity of Intent, DBAC (Database-Based Access Control), QAPs (Rules are not Filters), and Invariants.\n\n1.  **Authorization Independence:** The structure avoids hierarchical authorization dependencies (`get()`) by denormalizing relevant authorization data. For example, access control information for `issues` and `comments` which depend on the `reporterId` or `authorId` is directly available within those documents, eliminating the need to fetch parent document data for authorization.\n\n2.  **Clarity of Intent:** The structure clearly expresses authorization intent through path-based ownership (e.g., `/users/{userId}/issues/{issueId}`). This pattern makes it straightforward to understand which user owns which issues and comments, simplifying security rule design.\n\n3.  **DBAC (No Custom Claims):** User roles are stored directly in the `users` collection and referenced by their `id`. Security rules use `request.auth.uid` to verify user identity, enabling role-based access control.\n\n4.  **QAPs (Rules are not Filters):** The structure enables secure `list` operations by ensuring that each collection has a consistent security posture. The segregation of data based on ownership (path-based) simplifies the rules and prevents the need for complex filtering logic within the rules.\n\n5.  **Invariants:** The structure supports data integrity by using explicit ownership (e.g., `reporterId` in issues) and server timestamps for auditing. This makes it easy to verify ownership and track data changes.\n\n**Specific Strategies Applied:**\n\n*   **A. Authorization Independence via Denormalization:** Ownership (`reporterId` for `Issue`, `authorId` for `Comment`) is stored directly within each document, eliminating the need for `get()` calls to parent documents.\n*   **B. Structural Segregation:** User data is separated into its own collection (`/users/{userId}`), and issues are further segregated under each user (`/users/{userId}/issues/{issueId}`).\n*   **C. Access Modeling:** Path-based ownership is used to control access to user data and related issues and comments.\n*   **D. Data Clarity and Predictability:** The `status` field in issues explicitly models the state of an issue.  The structure uses consistent naming conventions (e.g., `reporterId`, `authorId`).\n"
   }
 }
