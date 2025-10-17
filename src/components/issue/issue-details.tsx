@@ -88,7 +88,7 @@ export function IssueDetails({ issueId }: IssueDetailsProps) {
                     <div className="text-sm text-muted-foreground mt-2 flex items-center gap-2">
                       <Image 
                         src={issue.createdBy.photoURL || `https://picsum.photos/seed/${issue.createdBy.uid}/32/32`}
-                        alt={issue.createdBy.displayName}
+                        alt={issue.createdBy.displayName || 'user avatar'}
                         width={24}
                         height={24}
                         className="rounded-full"
